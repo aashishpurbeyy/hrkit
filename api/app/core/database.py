@@ -13,7 +13,13 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 from api.app.core.config import settings
 from api.app.core.exceptions import ValidationError
 
-_connect_args = {"check_same_thread": False} if settings.is_sqlite else {}
+_connect_args: dict[str, Any] = {}
+if settings.is_sqlite:
+    _connect_args = {"check_same_thread": False}
+elif settings.is_postgres:
+    # Datetimes are stored as naive UTC (see core/schemas.py). Postgres reads a naive value written to a
+    # timestamptz column in the session's time zone, so pin every connection to UTC.
+    _connect_args = {"options": "-c timezone=utc"}
 
 engine = create_engine(
     settings.database_url,
@@ -43,7 +49,7 @@ class Base(DeclarativeBase):
 
 
 def str_enum(enum_cls: type[Enum], length: int = 30) -> SAEnum:
-    """Store an enum as its string value in a VARCHAR column (portable across SQLite and SQL Server)."""
+    """Store an enum as its string value in a VARCHAR column (portable across SQLite, PostgreSQL and SQL Server)."""
     return SAEnum(
         enum_cls,
         native_enum=False,

@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
 
     # Database: SQLite for local development.
+    # PostgreSQL example: postgresql+psycopg://user:pass@localhost:5432/hrkit
     # SQL Server example: mssql+pyodbc://user:pass@host:1433/hrkit?driver=ODBC+Driver+18+for+SQL+Server
     database_url: str = "sqlite:///./hrkit.db"
     database_echo: bool = False
@@ -48,6 +49,10 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
+
+    @property
+    def is_postgres(self) -> bool:
+        return self.database_url.startswith(("postgresql", "postgres"))
 
 
 @lru_cache
