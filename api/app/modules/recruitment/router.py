@@ -9,6 +9,7 @@ from api.app.modules.employees.schemas import EmployeeRead
 from api.app.modules.recruitment import service
 from api.app.modules.recruitment.models import ApplicationStatus, InterviewStatus, JobStatus
 from api.app.modules.recruitment.schemas import (
+    InterviewerOption,
     ApplicationCreate,
     ApplicationRead,
     ApplicationStatusUpdate,
@@ -139,6 +140,12 @@ def delete_application(application_id: int, _: Recruiter, db: DbSession) -> None
 def schedule_interview(application_id: int, data: InterviewCreate, _: Recruiter, db: DbSession) -> InterviewRead:
     """Schedule an interview. The interviewer can't be double-booked."""
     return InterviewRead.model_validate(service.schedule_interview(db, application_id, data))
+
+
+@router.get("/interviewers", response_model=list[InterviewerOption])
+def list_interviewers(_: Recruiter, db: DbSession) -> list[InterviewerOption]:
+    """Active colleagues who can be booked to interview (names only)."""
+    return [InterviewerOption.model_validate(u) for u in service.list_interviewers(db)]
 
 
 @router.get("/interviews", response_model=Page[InterviewRead])

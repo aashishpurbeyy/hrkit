@@ -27,6 +27,11 @@ def read_me(current: CurrentUserDep, db: DbSession) -> UserRead:
     return UserRead.model_validate(service.get_user(db, current.id))
 
 
+def _with_employee(db: DbSession, users: list) -> list[UserRead]:
+    ids = service.employee_ids_by_email(db, [u.email for u in users])
+    return [UserRead.model_validate(u).model_copy(update={"employee_id": ids.get(u.email.lower())}) for u in users]
+
+
 @users_router.get("", response_model=Page[UserRead])
 def list_users(
     _: AdminUser,
@@ -36,20 +41,22 @@ def list_users(
     is_active: bool | None = None,
 ) -> Page[UserRead]:
     items, total = service.list_users(db, page.skip, page.limit, role, is_active)
-    return to_page(UserRead, items, total, page)
+    result = to_page(UserRead, items, total, page)
+    result.items = _with_employee(db, items)
+    return result
 
 
 @users_router.post("", response_model=UserRead, status_code=status.HTTP_201_CREATED)
 def create_user(data: UserCreate, _: AdminUser, db: DbSession) -> UserRead:
-    return UserRead.model_validate(service.create_user(db, data))
+    return _with_employee(db, [service.create_user(db, data)])[0]
 
 
 @users_router.get("/{user_id}", response_model=UserRead)
 def get_user(user_id: int, _: AdminUser, db: DbSession) -> UserRead:
-    return UserRead.model_validate(service.get_user(db, user_id))
+    return _with_employee(db, [service.get_user(db, user_id)])[0]
 
 
 @users_router.patch("/{user_id}", response_model=UserRead)
 def update_user(user_id: int, data: UserUpdate, admin: AdminUser, db: DbSession) -> UserRead:
     """Update a user. Set `is_active` to false to deactivate an account."""
-    return UserRead.model_validate(service.update_user(db, user_id, data, admin.id))
+    return _with_employee(db, [service.update_user(db, user_id, data, admin.id)])[0]

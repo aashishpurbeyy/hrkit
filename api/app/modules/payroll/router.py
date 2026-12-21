@@ -3,11 +3,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from api.app.core.dependencies import CurrentUser, DbSession, PaginationDep, require_roles
+from api.app.core.dependencies import CurrentUser, CurrentUserDep, DbSession, PaginationDep, require_roles
 from api.app.core.schemas import Page, to_page
 from api.app.core.security import Role
 from api.app.modules.integrations.providers.registry import get_bank_provider
 from api.app.modules.integrations.providers.base import BankProvider
+from api.app.modules.auth import service as auth_service
+from api.app.modules.employees import service as employees_service
 from api.app.modules.payroll import service
 from api.app.modules.payroll.models import PayrollStatus
 from api.app.modules.payroll.schemas import (
@@ -38,6 +40,24 @@ def upsert_payroll_details(
     return PayrollDetailRead.model_validate(service.upsert_payroll_detail(db, employee_id, data, bank, user.id))
 
 
+def _my_employee_id(db: DbSession, current: CurrentUser) -> int:
+    """The signed-in user's employee record, matched by email (404 if they don't have one)."""
+    return employees_service.get_by_email(db, auth_service.get_user(db, current.id).email).id
+
+
+@router.get("/me/details", response_model=PayrollDetailRead)
+def get_my_payroll_details(current: CurrentUserDep, db: DbSession) -> PayrollDetailRead:
+    """The signed-in user's own salary, tax code, pension and (masked) bank details."""
+    return PayrollDetailRead.model_validate(service.get_payroll_detail(db, _my_employee_id(db, current)))
+
+
+@router.get("/me/records", response_model=Page[PayrollRecordRead])
+def list_my_records(current: CurrentUserDep, db: DbSession, page: PaginationDep) -> Page[PayrollRecordRead]:
+    """The signed-in user's own payslips, newest first."""
+    items, total = service.list_records(db, page.skip, page.limit, _my_employee_id(db, current))
+    return to_page(PayrollRecordRead, items, total, page)
+
+
 @router.get("/employees/{employee_id}/details", response_model=PayrollDetailRead)
 def get_payroll_details(employee_id: int, _: CanRead, db: DbSession) -> PayrollDetailRead:
     return PayrollDetailRead.model_validate(service.get_payroll_detail(db, employee_id))
@@ -63,8 +83,9 @@ def list_records(
     employee_id: int | None = None,
     period_start: date | None = None,
     status: PayrollStatus | None = None,
+    department_id: int | None = None,
 ) -> Page[PayrollRecordRead]:
-    items, total = service.list_records(db, page.skip, page.limit, employee_id, period_start, status)
+    items, total = service.list_records(db, page.skip, page.limit, employee_id, period_start, status, department_id)
     return to_page(PayrollRecordRead, items, total, page)
 
 

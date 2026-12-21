@@ -128,6 +128,11 @@ class Interview(TimestampMixin, Base):
     interviewer: Mapped["User | None"] = relationship()
 
     @property
+    def job(self) -> "JobPosting":
+        """The job the candidate applied for."""
+        return self.application.job
+
+    @property
     def candidate_name(self) -> str:
         return self.application.full_name
 

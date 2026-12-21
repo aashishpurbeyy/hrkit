@@ -2,12 +2,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 
-from api.app.core.dependencies import CurrentUser, DbSession, PaginationDep, require_roles
+from api.app.core.dependencies import CurrentUser, CurrentUserDep, DbSession, PaginationDep, require_roles
 from api.app.core.schemas import Page, to_page
 from api.app.core.security import Role
+from api.app.modules.auth import service as auth_service
 from api.app.modules.employees import service
 from api.app.modules.employees.models import EmployeeStatus, EmploymentType
-from api.app.modules.employees.schemas import EmployeeCreate, EmployeeRead, EmployeeUpdate
+from api.app.modules.employees.schemas import DirectoryEntry, EmployeeCreate, EmployeeRead, EmployeeUpdate
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
 
@@ -29,6 +30,32 @@ def list_employees(
         db, page.skip, page.limit, department_id, status, employment_type, search
     )
     return to_page(EmployeeRead, items, total, page)
+
+
+@router.get("/directory", response_model=Page[DirectoryEntry])
+def list_directory(
+    _: CurrentUserDep,
+    db: DbSession,
+    page: PaginationDep,
+    department_id: int | None = None,
+    search: Annotated[str | None, Query(max_length=100, description="Name, email or job title")] = None,
+) -> Page[DirectoryEntry]:
+    """The staff directory, open to every signed-in user. Leavers are left out."""
+    items, total = service.list_directory(db, page.skip, page.limit, department_id, search)
+    return to_page(DirectoryEntry, items, total, page)
+
+
+@router.get("/me", response_model=EmployeeRead)
+def get_my_record(current: CurrentUserDep, db: DbSession) -> EmployeeRead:
+    """The signed-in user's own employee record, matched by email. 404 if they don't have one."""
+    user = auth_service.get_user(db, current.id)
+    return EmployeeRead.model_validate(service.get_by_email(db, user.email))
+
+
+@router.get("/directory/{employee_id}", response_model=DirectoryEntry)
+def get_directory_entry(employee_id: int, _: CurrentUserDep, db: DbSession) -> DirectoryEntry:
+    """One colleague's directory entry, open to every signed-in user. Leavers are not found."""
+    return DirectoryEntry.model_validate(service.get_directory_entry(db, employee_id))
 
 
 @router.post("", response_model=EmployeeRead, status_code=status.HTTP_201_CREATED)

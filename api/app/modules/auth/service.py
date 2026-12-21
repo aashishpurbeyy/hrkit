@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from api.app.core.config import settings
@@ -31,6 +31,18 @@ def list_users(
     if is_active is not None:
         stmt = stmt.where(User.is_active == is_active)
     return paginate(db, stmt, skip, limit)
+
+
+def employee_ids_by_email(db: Session, emails: list[str]) -> dict[str, int]:
+    """Employee record ids keyed by lower-cased email: accounts and records are matched by email."""
+    from api.app.modules.employees.models import Employee  # avoids a circular import
+
+    if not emails:
+        return {}
+    rows = db.execute(
+        select(func.lower(Employee.email), Employee.id).where(func.lower(Employee.email).in_([e.lower() for e in emails]))
+    ).all()
+    return {email: employee_id for email, employee_id in rows}
 
 
 def create_user(db: Session, data: UserCreate) -> User:

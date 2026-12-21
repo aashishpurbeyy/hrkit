@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from api.app.core.database import Base, TimestampMixin, str_enum
 
 if TYPE_CHECKING:
+    from api.app.modules.departments.models import Department
     from api.app.modules.employees.models import Employee
 
 Money = Numeric(12, 2)
@@ -66,3 +67,8 @@ class PayrollRecord(TimestampMixin, Base):
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     employee: Mapped["Employee"] = relationship(back_populates="payroll_records")
+
+    @property
+    def department(self) -> "Department | None":
+        """The employee's current department (for grouping payslips in lists and exports)."""
+        return self.employee.department if self.employee else None

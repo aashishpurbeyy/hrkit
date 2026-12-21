@@ -181,12 +181,17 @@ def list_records(
     employee_id: int | None = None,
     period_start: date | None = None,
     status: PayrollStatus | None = None,
+    department_id: int | None = None,
 ) -> tuple[list[PayrollRecord], int]:
     stmt = (
         select(PayrollRecord)
-        .options(selectinload(PayrollRecord.employee))
+        .options(selectinload(PayrollRecord.employee).selectinload(Employee.department))
         .order_by(PayrollRecord.period_start.desc(), PayrollRecord.id)
     )
+    if department_id is not None:
+        stmt = stmt.join(Employee, Employee.id == PayrollRecord.employee_id).where(
+            Employee.department_id == department_id
+        )
     if employee_id is not None:
         stmt = stmt.where(PayrollRecord.employee_id == employee_id)
     if period_start is not None:

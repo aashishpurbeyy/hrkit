@@ -1,7 +1,7 @@
 import secrets
 from datetime import date
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from api.app.core.database import apply_updates, paginate
@@ -73,6 +73,55 @@ def list_employees(
             )
         )
     return paginate(db, stmt, skip, limit)
+
+
+def list_directory(
+    db: Session,
+    skip: int,
+    limit: int,
+    department_id: int | None = None,
+    search: str | None = None,
+) -> tuple[list[Employee], int]:
+    """Current staff (everyone not terminated), searchable by name, email and job title only."""
+    stmt = (
+        select(Employee)
+        .options(selectinload(Employee.department))
+        .where(Employee.status != EmployeeStatus.TERMINATED)
+        .order_by(Employee.first_name, Employee.last_name, Employee.id)
+    )
+    if department_id is not None:
+        stmt = stmt.where(Employee.department_id == department_id)
+    if search:
+        term = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Employee.first_name.ilike(term),
+                Employee.last_name.ilike(term),
+                Employee.email.ilike(term),
+                Employee.job_title.ilike(term),
+            )
+        )
+    return paginate(db, stmt, skip, limit)
+
+
+def get_by_email(db: Session, email: str) -> Employee:
+    """The employee record for a sign-in email. Accounts and records are matched by email only."""
+    employee = db.scalars(
+        select(Employee)
+        .options(selectinload(Employee.department))
+        .where(func.lower(Employee.email) == email.strip().lower())
+    ).first()
+    if employee is None:
+        raise NotFoundError("No employee record matches your email")
+    return employee
+
+
+def get_directory_entry(db: Session, employee_id: int) -> Employee:
+    """One colleague from the directory; leavers are treated as not found."""
+    employee = get_employee(db, employee_id)
+    if employee.status == EmployeeStatus.TERMINATED:
+        raise NotFoundError("Employee not found", {"employee_id": employee_id})
+    return employee
 
 
 def create_employee(db: Session, data: EmployeeCreate) -> Employee:

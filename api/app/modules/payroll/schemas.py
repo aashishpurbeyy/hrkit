@@ -5,6 +5,7 @@ from typing import Annotated
 from pydantic import BaseModel, BeforeValidator, Field, computed_field, model_validator
 
 from api.app.core.schemas import ORMModel, UtcDatetimeOut
+from api.app.modules.departments.schemas import DepartmentRef
 from api.app.modules.employees.schemas import EmployeeRef
 from api.app.modules.integrations.schemas import AccountNumber, SortCode
 from api.app.modules.payroll.models import PayrollStatus
@@ -96,6 +97,7 @@ class PayrollRunResult(BaseModel):
 class PayrollRecordRead(ORMModel):
     id: int
     employee: EmployeeRef
+    department: DepartmentRef | None = Field(default=None, description="The employee's current department")
     period_start: date
     period_end: date
     pay_date: date

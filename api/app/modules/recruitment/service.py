@@ -296,6 +296,11 @@ def get_interview(db: Session, interview_id: int) -> Interview:
     return interview
 
 
+def list_interviewers(db: Session) -> list[User]:
+    """Active users who can be booked as interviewers, by name."""
+    return list(db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.full_name)))
+
+
 def _check_interviewer(db: Session, interviewer_id: int | None) -> None:
     if interviewer_id is None:
         return
@@ -337,7 +342,10 @@ def list_interviews(
 ) -> tuple[list[Interview], int]:
     stmt = (
         select(Interview)
-        .options(selectinload(Interview.application), selectinload(Interview.interviewer))
+        .options(
+            selectinload(Interview.application).selectinload(JobApplication.job),
+            selectinload(Interview.interviewer),
+        )
         .order_by(Interview.scheduled_at, Interview.id)
     )
     if application_id is not None:

@@ -155,6 +155,13 @@ class HireResult(BaseModel):
 
 # Interviews
 
+class InterviewerOption(ORMModel):
+    """A colleague who can be booked to interview: just enough to pick them from a list."""
+
+    id: int
+    full_name: str
+
+
 class InterviewCreate(BaseModel):
     scheduled_at: UtcDatetimeIn = Field(description="Start time; include a timezone, otherwise UTC is assumed")
     duration_minutes: int = Field(default=60, ge=15, le=480)
@@ -179,6 +186,7 @@ class InterviewUpdate(BaseModel):
 class InterviewRead(ORMModel):
     id: int
     application_id: int
+    job: JobRef
     candidate_name: str
     interviewer_id: int | None
     interviewer_name: str | None

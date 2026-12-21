@@ -6,6 +6,7 @@ from api.app.modules.employees.models import Employee
 from api.app.modules.integrations.models import ExternalCheck
 from api.app.modules.payroll.models import PayrollDetail, PayrollRecord
 from api.app.modules.recruitment.models import Interview, JobApplication, JobPosting
+from api.app.modules.workspace.models import WorkspaceSettings
 
 __all__ = [
     "Department",
@@ -17,4 +18,5 @@ __all__ = [
     "PayrollDetail",
     "PayrollRecord",
     "User",
+    "WorkspaceSettings",
 ]

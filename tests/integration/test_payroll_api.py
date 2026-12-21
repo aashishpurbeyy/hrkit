@@ -10,7 +10,7 @@ from api.app.modules.employees.models import EmployeeStatus
 from api.app.modules.integrations.providers.data import CLOSED_ACCOUNTS, make_account_number
 from api.app.modules.integrations.providers.registry import get_bank_provider
 from api.app.modules.payroll.models import PayrollDetail, PayrollRecord
-from tests.integration.helpers import API, VALID_ACCOUNT, SwitchableBank, error_code
+from tests.integration.helpers import API, VALID_ACCOUNT, SwitchableBank, error_code, headers_for
 
 JANUARY = {"period_start": "2025-01-01", "period_end": "2025-01-31"}
 FEBRUARY = {"period_start": "2025-02-01", "period_end": "2025-02-28"}
@@ -525,3 +525,57 @@ class TestEmployeeDeletion:
         db.expire_all()
         assert db.query(PayrollDetail).count() == 0
         assert db.query(PayrollRecord).count() == 0
+
+
+class TestMyPayroll:
+    """Anyone can read their own pay (matched by sign-in email), whatever their role."""
+
+    def test_employee_reads_own_details_and_payslips(self, client, make_user, make_employee, make_payroll_detail, officer):
+        user = make_user(Role.EMPLOYEE)
+        me = make_employee(email=user.email)
+        make_payroll_detail(me, annual_salary="42000")
+        someone_else = make_employee(email="someone.else@example.com")
+        make_payroll_detail(someone_else)
+        run(client, officer)
+        headers = headers_for(user)
+
+        detail = client.get(f"{API}/payroll/me/details", headers=headers)
+        assert detail.status_code == 200
+        assert detail.json()["employee_id"] == me.id
+        assert Decimal(detail.json()["annual_salary"]) == Decimal("42000")
+        assert "bank_account_number" not in detail.json()
+
+        payslips = client.get(f"{API}/payroll/me/records", headers=headers).json()
+        assert payslips["total"] == 1
+        assert payslips["items"][0]["employee"]["id"] == me.id
+
+    def test_no_record_or_no_details_is_not_found(self, client, make_user, make_employee):
+        stranger = make_user(Role.EMPLOYEE)
+        assert client.get(f"{API}/payroll/me/details", headers=headers_for(stranger)).status_code == 404
+
+        user = make_user(Role.RECRUITER)
+        make_employee(email=user.email)
+        assert client.get(f"{API}/payroll/me/details", headers=headers_for(user)).status_code == 404
+        assert client.get(f"{API}/payroll/me/records", headers=headers_for(user)).json()["total"] == 0
+
+    def test_needs_sign_in(self, client):
+        assert client.get(f"{API}/payroll/me/details").status_code == 401
+
+
+class TestRecordsByDepartment:
+    def test_records_carry_and_filter_by_department(self, client, officer, make_employee, make_payroll_detail, make_department):
+        engineering = make_department(name="Engineering", code="ENG")
+        sales = make_department(name="Sales", code="SAL")
+        engineer = make_employee(department_id=engineering.id)
+        seller = make_employee(department_id=sales.id)
+        for person in (engineer, seller):
+            make_payroll_detail(person)
+        run(client, officer)
+
+        all_records = records(client, officer)
+        by_employee = {r["employee"]["id"]: r for r in all_records["items"]}
+        assert by_employee[engineer.id]["department"]["name"] == "Engineering"
+        assert by_employee[seller.id]["department"]["code"] == "SAL"
+
+        only_sales = records(client, officer, department_id=sales.id)
+        assert [r["employee"]["id"] for r in only_sales["items"]] == [seller.id]

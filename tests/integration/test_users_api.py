@@ -163,3 +163,16 @@ class TestUpdateUser:
 
     def test_update_missing_user(self, client, admin):
         assert client.patch(f"{API}/users/9999", json={"full_name": "X Y"}, headers=admin).status_code == 404
+
+
+class TestEmployeeLink:
+    def test_users_name_their_employee_record_by_email(self, client, admin, make_user, make_employee):
+        employee = make_employee(email="Linked.Person@example.com")
+        linked = make_user(email="linked.person@example.com")
+        unlinked = make_user(email="no.record@example.com")
+
+        items = client.get(f"{API}/users", params={"limit": 100}, headers=admin).json()["items"]
+        by_id = {u["id"]: u for u in items}
+        assert by_id[linked.id]["employee_id"] == employee.id
+        assert by_id[unlinked.id]["employee_id"] is None
+        assert client.get(f"{API}/users/{linked.id}", headers=admin).json()["employee_id"] == employee.id

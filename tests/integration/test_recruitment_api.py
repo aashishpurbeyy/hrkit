@@ -611,3 +611,22 @@ class TestSummary:
         assert draft_job.id not in pipelines
         assert pipelines[open_job.id]["applications"] == 3
         assert pipelines[closed_job.id]["by_status"] == {"rejected": 1}
+
+
+class TestRecruitmentPageSupport:
+    def test_interviews_name_the_job(self, client, recruiter, make_job, make_application):
+        job = make_job(title="Frontend Engineer")
+        application = make_application(job, status=ApplicationStatus.SCREENING)
+        schedule(client, recruiter, application.id, scheduled_at=at(2))
+
+        body = client.get(f"{R}/interviews", headers=recruiter).json()
+        assert body["items"][0]["job"] == {"id": job.id, "reference": job.reference, "title": "Frontend Engineer"}
+
+    def test_interviewers_lists_active_users_by_name_only(self, client, recruiter, interviewer):
+        body = client.get(f"{R}/interviewers", headers=recruiter).json()
+        assert {"id": interviewer.id, "full_name": "Dana Interviewer"} in body
+        assert all(set(person) == {"id", "full_name"} for person in body)
+
+    @pytest.mark.parametrize("role", [Role.EMPLOYEE, Role.PAYROLL_OFFICER])
+    def test_interviewers_needs_a_recruiting_role(self, client, auth_headers, role):
+        assert client.get(f"{R}/interviewers", headers=auth_headers(role)).status_code == 403

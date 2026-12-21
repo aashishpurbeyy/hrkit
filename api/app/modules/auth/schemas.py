@@ -33,3 +33,4 @@ class UserRead(ORMModel):
     is_active: bool
     last_login_at: UtcDatetimeOut | None
     created_at: UtcDatetimeOut
+    employee_id: int | None = Field(default=None, description="The employee record with the same email, if any")

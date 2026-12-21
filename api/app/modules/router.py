@@ -9,6 +9,7 @@ from api.app.modules.employees.router import router as employees_router
 from api.app.modules.integrations.router import router as integrations_router
 from api.app.modules.payroll.router import router as payroll_router
 from api.app.modules.recruitment.router import router as recruitment_router
+from api.app.modules.workspace.router import router as workspace_router
 
 api_router = APIRouter()
 for router in (
@@ -19,5 +20,6 @@ for router in (
     payroll_router,
     recruitment_router,
     integrations_router,
+    workspace_router,
 ):
     api_router.include_router(router)

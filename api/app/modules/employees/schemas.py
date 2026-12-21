@@ -2,7 +2,7 @@ import re
 from datetime import date
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, EmailStr, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, EmailStr, Field, computed_field, model_validator
 
 from api.app.core.schemas import ORMModel, UtcDatetimeOut
 from api.app.modules.departments.schemas import DepartmentRef
@@ -83,6 +83,28 @@ class EmployeeRef(ORMModel):
     id: int
     employee_number: str
     full_name: str
+
+
+class DirectoryEntry(ORMModel):
+    """What every signed-in user may see about a colleague: no personal or HR-only details.
+
+    Whether someone is on leave is shared so colleagues know they're away; other statuses
+    (such as suspended) stay private.
+    """
+
+    id: int
+    full_name: str
+    email: str
+    job_title: str
+    hire_date: date
+    department_id: int | None
+    department: DepartmentRef | None
+    status: EmployeeStatus = Field(exclude=True)
+
+    @computed_field
+    @property
+    def on_leave(self) -> bool:
+        return self.status == EmployeeStatus.ON_LEAVE
 
 
 class EmployeeRead(ORMModel):

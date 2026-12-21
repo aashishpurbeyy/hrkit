@@ -7,7 +7,7 @@ import pytest
 
 from api.app.core.security import Role
 from api.app.modules.employees.models import Employee, EmployeeStatus
-from tests.integration.helpers import API, employee_payload, error_code
+from tests.integration.helpers import API, employee_payload, error_code, headers_for
 
 
 def years_ago(years: int, days: int = 0) -> str:
@@ -253,3 +253,82 @@ class TestDeleteEmployee:
 
     def test_delete_missing_employee(self, client, hr):
         assert client.delete(f"{API}/employees/9999", headers=hr).status_code == 404
+
+
+class TestDirectory:
+    URL = f"{API}/employees/directory"
+
+    @pytest.mark.parametrize("role", list(Role))
+    def test_every_role_can_read(self, client, auth_headers, make_employee, role):
+        make_employee()
+        assert client.get(self.URL, headers=auth_headers(role)).status_code == 200
+
+    def test_needs_sign_in(self, client):
+        assert client.get(self.URL).status_code == 401
+
+    def test_shows_only_public_fields(self, client, auth_headers, make_employee):
+        make_employee()
+        item = client.get(self.URL, headers=auth_headers(Role.EMPLOYEE)).json()["items"][0]
+        assert set(item) == {"id", "full_name", "email", "job_title", "hire_date", "department_id", "department", "on_leave"}
+
+    @pytest.mark.parametrize(
+        ("status", "on_leave"),
+        [(EmployeeStatus.ACTIVE, False), (EmployeeStatus.ON_LEAVE, True), (EmployeeStatus.SUSPENDED, False)],
+    )
+    def test_shares_only_whether_someone_is_on_leave(self, client, auth_headers, make_employee, status, on_leave):
+        employee = make_employee(status=status.value)
+        headers = auth_headers(Role.EMPLOYEE)
+        item = client.get(self.URL, headers=headers).json()["items"][0]
+        one = client.get(f"{self.URL}/{employee.id}", headers=headers).json()
+        assert item["on_leave"] is on_leave and one["on_leave"] is on_leave
+        assert "status" not in item and "status" not in one
+
+    def test_leaves_out_leavers(self, client, auth_headers, make_employee):
+        current = make_employee()
+        make_employee(status=EmployeeStatus.TERMINATED.value)
+        body = client.get(self.URL, headers=auth_headers(Role.EMPLOYEE)).json()
+        assert body["total"] == 1
+        assert [item["id"] for item in body["items"]] == [current.id]
+
+    def test_search_ignores_employee_number(self, client, auth_headers, make_employee):
+        employee = make_employee(job_title="Data Analyst")
+        headers = auth_headers(Role.RECRUITER)
+        assert client.get(self.URL, params={"search": "analyst"}, headers=headers).json()["total"] == 1
+        assert client.get(self.URL, params={"search": employee.employee_number}, headers=headers).json()["total"] == 0
+
+    @pytest.mark.parametrize("role", list(Role))
+    def test_every_role_can_open_one(self, client, auth_headers, make_employee, role):
+        employee = make_employee()
+        response = client.get(f"{self.URL}/{employee.id}", headers=auth_headers(role))
+        assert response.status_code == 200
+        assert response.json()["full_name"] == employee.full_name
+        assert "status" not in response.json()
+
+    def test_one_leaver_or_missing_is_not_found(self, client, auth_headers, make_employee):
+        leaver = make_employee(status=EmployeeStatus.TERMINATED.value)
+        headers = auth_headers(Role.EMPLOYEE)
+        assert client.get(f"{self.URL}/{leaver.id}", headers=headers).status_code == 404
+        assert client.get(f"{self.URL}/999999", headers=headers).status_code == 404
+
+
+class TestMyRecord:
+    URL = f"{API}/employees/me"
+
+    @pytest.mark.parametrize("role", list(Role))
+    def test_any_role_gets_their_own_record(self, client, make_user, make_employee, role):
+        user = make_user(role)
+        mine = make_employee(email=user.email.upper())
+        make_employee()  # someone else
+
+        response = client.get(self.URL, headers=headers_for(user))
+
+        assert response.status_code == 200
+        assert response.json()["id"] == mine.id
+        assert "date_of_birth" in response.json()
+
+    def test_no_matching_record_is_not_found(self, client, auth_headers, make_employee):
+        make_employee(email="someone.else@example.com")
+        assert client.get(self.URL, headers=auth_headers(Role.EMPLOYEE)).status_code == 404
+
+    def test_needs_sign_in(self, client):
+        assert client.get(self.URL).status_code == 401
