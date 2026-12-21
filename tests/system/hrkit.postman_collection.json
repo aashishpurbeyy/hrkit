@@ -1,0 +1,2271 @@
+{
+  "info": {
+    "_postman_id": "5c92694f-c506-5f9e-94a8-452d71984a69",
+    "name": "HRKit system tests",
+    "description": "End-to-end journeys against a running HRKit API. Run every folder in order: later folders use the accounts and records that earlier ones create.\n\nNeeds `baseUrl`, `adminEmail` and `adminPassword` (see hrkit.postman_environment.example.json). `uv run python tests/system/run.py` starts a fresh server and sets these for you.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Values unique to this run, so the collection can also run again against a server that keeps its data.",
+          "if (!pm.collectionVariables.get(\"runId\")) {",
+          "    const runId = String(Date.now());",
+          "    pm.collectionVariables.set(\"runId\", runId);",
+          "    pm.collectionVariables.set(\"deptCode\", \"F\" + runId.slice(-6));",
+          "    pm.collectionVariables.set(\"niNumber\", \"AB\" + runId.slice(-6) + \"C\");",
+          "    for (const role of [\"hr\", \"payroll\", \"recruiter\"]) {",
+          "        pm.collectionVariables.set(role + \"Email\", `${role}.${runId}@example.com`);",
+          "    }",
+          "    const interview = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);",
+          "    interview.setUTCHours(10, 0, 0, 0);",
+          "    pm.collectionVariables.set(\"interviewAt\", interview.toISOString());",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"responds within 3 seconds\", () => pm.expect(pm.response.responseTime).to.be.below(3000));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "staffPassword",
+      "value": "System-test-pass-1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0 Setup",
+      "description": "Health check, then the admin creates one account per staff role and each signs in.",
+      "item": [
+        {
+          "name": "Health check",
+          "id": "57a5a2f7-6e8a-55ee-b0ac-41705a91dd03",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"API and database are up\", () => pm.expect(pm.response.json()).to.eql({ status: \"ok\", database: \"ok\" }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Admin signs in",
+          "id": "6c452b8c-6d19-5f5a-8bda-aa2a92d96128",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"signed in as admin\", () => {",
+                  "    pm.expect(body.role).to.eql(\"admin\");",
+                  "    pm.expect(body.token_type).to.eql(\"bearer\");",
+                  "});",
+                  "pm.collectionVariables.set(\"adminToken\", body.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{adminEmail}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin creates HR",
+          "id": "48957de1-d727-5164-b41f-300459545c87",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"account created with the right role\", () => {",
+                  "    pm.expect(body.role).to.eql(\"hr_manager\");",
+                  "    pm.expect(body.is_active).to.be.true;",
+                  "});",
+                  "pm.test(\"password is never returned\", () => pm.expect(pm.response.text()).to.not.include(pm.variables.get(\"staffPassword\")));",
+                  "pm.collectionVariables.set(\"hrUserId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{hrEmail}}\",\n  \"full_name\": \"System Test HR\",\n  \"role\": \"hr_manager\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Admin creates Payroll",
+          "id": "ec1ff482-ca19-53f1-b24a-dc03d45c340e",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"account created with the right role\", () => {",
+                  "    pm.expect(body.role).to.eql(\"payroll_officer\");",
+                  "    pm.expect(body.is_active).to.be.true;",
+                  "});",
+                  "pm.test(\"password is never returned\", () => pm.expect(pm.response.text()).to.not.include(pm.variables.get(\"staffPassword\")));",
+                  "pm.collectionVariables.set(\"payrollUserId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{payrollEmail}}\",\n  \"full_name\": \"System Test Payroll\",\n  \"role\": \"payroll_officer\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Admin creates Recruiter",
+          "id": "e7738aaf-ab7a-5ade-b13f-c9d44419b88e",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"account created with the right role\", () => {",
+                  "    pm.expect(body.role).to.eql(\"recruiter\");",
+                  "    pm.expect(body.is_active).to.be.true;",
+                  "});",
+                  "pm.test(\"password is never returned\", () => pm.expect(pm.response.text()).to.not.include(pm.variables.get(\"staffPassword\")));",
+                  "pm.collectionVariables.set(\"recruiterUserId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{recruiterEmail}}\",\n  \"full_name\": \"System Test Recruiter\",\n  \"role\": \"recruiter\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "HR signs in",
+          "id": "ca2ac9e4-445e-5982-9336-fc457ac3055d",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"signed in as hr_manager\", () => {",
+                  "    pm.expect(body.role).to.eql(\"hr_manager\");",
+                  "    pm.expect(body.token_type).to.eql(\"bearer\");",
+                  "});",
+                  "pm.collectionVariables.set(\"hrToken\", body.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{hrEmail}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{staffPassword}}",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Payroll officer signs in",
+          "id": "74ad0b33-81cf-52b9-9484-c7463d913241",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"signed in as payroll_officer\", () => {",
+                  "    pm.expect(body.role).to.eql(\"payroll_officer\");",
+                  "    pm.expect(body.token_type).to.eql(\"bearer\");",
+                  "});",
+                  "pm.collectionVariables.set(\"payrollToken\", body.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{payrollEmail}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{staffPassword}}",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Recruiter signs in",
+          "id": "1267a83d-742e-54a9-8bf3-daa2047f3994",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"signed in as recruiter\", () => {",
+                  "    pm.expect(body.role).to.eql(\"recruiter\");",
+                  "    pm.expect(body.token_type).to.eql(\"bearer\");",
+                  "});",
+                  "pm.collectionVariables.set(\"recruiterToken\", body.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{recruiterEmail}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{staffPassword}}",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "HR reads own profile",
+          "id": "b5ae9470-1b0d-55a7-bb40-70a72e88e149",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"profile matches the account\", () => {",
+                  "    pm.expect(body.email).to.eql(pm.collectionVariables.get(\"hrEmail\"));",
+                  "    pm.expect(body.role).to.eql(\"hr_manager\");",
+                  "    pm.expect(body.last_login_at).to.not.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1 Hiring",
+      "description": "A department and job are created, a candidate goes through the whole pipeline and HR hires them.",
+      "item": [
+        {
+          "name": "HR creates a department",
+          "id": "537d4c50-789d-56e9-acf3-bad75270243b",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"department created and empty\", () => {",
+                  "    pm.expect(body.code).to.eql(pm.collectionVariables.get(\"deptCode\"));",
+                  "    pm.expect(body.headcount).to.eql(0);",
+                  "});",
+                  "pm.collectionVariables.set(\"departmentId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/departments",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"name\": \"Finance {{runId}}\", \"code\": \"{{deptCode}}\", \"location\": \"Leeds\", \"budget\": \"250000.00\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Recruiter posts a job",
+          "id": "ecede5cd-0fc4-52d6-adb4-32302c124700",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"job is open with a reference\", () => {",
+                  "    pm.expect(body.status).to.eql(\"open\");",
+                  "    pm.expect(body.reference).to.match(/^JOB-[0-9A-F]{6}$/);",
+                  "    pm.expect(body.department.id).to.eql(Number(pm.collectionVariables.get(\"departmentId\")));",
+                  "});",
+                  "pm.collectionVariables.set(\"jobId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/jobs",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Payroll Assistant\",\n  \"description\": \"Helps run the monthly payroll for all staff.\",\n  \"department_id\": {{departmentId}},\n  \"salary_min\": \"28000\",\n  \"salary_max\": \"32000\",\n  \"vacancies\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Candidate applies",
+          "id": "bf32af99-88fd-5070-b85f-483b9515c3a2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"application recorded\", () => {",
+                  "    pm.expect(body.status).to.eql(\"applied\");",
+                  "    pm.expect(body.email).to.eql(`priya.shah.${pm.collectionVariables.get(\"runId\")}@example.com`);",
+                  "});",
+                  "pm.collectionVariables.set(\"applicationId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/jobs/{{jobId}}/applications",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"first_name\": \"Priya\", \"last_name\": \"Shah\", \"email\": \"Priya.Shah.{{runId}}@Example.com\", \"source\": \"website\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Candidate cannot skip to an offer",
+          "id": "e698c7f9-8fc6-5cb7-bdad-a9d1d952c714",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"explains the allowed next steps\", () => pm.expect(pm.response.json().error.details.allowed).to.eql([\"rejected\", \"screening\", \"withdrawn\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/applications/{{applicationId}}/status",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"offered\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Move to screening",
+          "id": "125b9614-78ef-51ce-8ba8-b80fa37a564f",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"now screening\", () => pm.expect(pm.response.json().status).to.eql(\"screening\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/applications/{{applicationId}}/status",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"screening\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Schedule an interview",
+          "id": "88e0de13-860e-5bd7-9535-f64cfb5bd7e8",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"interview booked with the HR interviewer\", () => {",
+                  "    pm.expect(body.status).to.eql(\"scheduled\");",
+                  "    pm.expect(body.candidate_name).to.eql(\"Priya Shah\");",
+                  "    pm.expect(body.interviewer_name).to.eql(\"System Test HR\");",
+                  "    pm.expect(new Date(body.ends_at) - new Date(body.scheduled_at)).to.eql(45 * 60 * 1000);",
+                  "});",
+                  "pm.collectionVariables.set(\"interviewId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/applications/{{applicationId}}/interviews",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"scheduled_at\": \"{{interviewAt}}\", \"duration_minutes\": 45, \"interview_type\": \"video\", \"interviewer_id\": {{hrUserId}} }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Interviewer cannot be double-booked",
+          "id": "2060f61c-04b6-528e-9a0f-19ccf7a5ec28",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"points at the clashing interview\", () => pm.expect(pm.response.json().error.details.conflicting_interview_id).to.eql(Number(pm.collectionVariables.get(\"interviewId\"))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/applications/{{applicationId}}/interviews",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"scheduled_at\": \"{{interviewAt}}\", \"interviewer_id\": {{hrUserId}} }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Application moved to interview stage",
+          "id": "bac332dc-27cd-5ade-ad3b-c912dca0cd8d",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status is interview\", () => pm.expect(pm.response.json().status).to.eql(\"interview\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/recruitment/applications/{{applicationId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Record the interview outcome",
+          "id": "cf960ec8-90cc-5701-ace7-a83f56b468b2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"scored 5\", () => pm.expect(pm.response.json().score).to.eql(5));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/interviews/{{interviewId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"completed\", \"score\": 5, \"feedback\": \"Strong candidate\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Make an offer",
+          "id": "931a692e-29c2-5ef0-955b-4812fde8f557",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"now offered\", () => pm.expect(pm.response.json().status).to.eql(\"offered\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/applications/{{applicationId}}/status",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"offered\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Recruiter cannot hire",
+          "id": "e81196fe-074b-509b-a17f-9b5ae1543e62",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"permission denied\", () => pm.expect(pm.response.json().error.code).to.eql(\"permission_denied\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/applications/{{applicationId}}/hire",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"date_of_birth\": \"1990-05-17\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "HR hires the candidate",
+          "id": "fdb2a211-eb85-5236-a8b4-37a9f6473029",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"application is marked hired\", () => {",
+                  "    pm.expect(body.application.status).to.eql(\"hired\");",
+                  "    pm.expect(body.application.employee_id).to.eql(body.employee.id);",
+                  "});",
+                  "pm.test(\"employee record built from the application and job\", () => {",
+                  "    pm.expect(body.employee.full_name).to.eql(\"Priya Shah\");",
+                  "    pm.expect(body.employee.job_title).to.eql(\"Payroll Assistant\");",
+                  "    pm.expect(body.employee.department_id).to.eql(Number(pm.collectionVariables.get(\"departmentId\")));",
+                  "    pm.expect(body.employee.national_insurance_number).to.eql(pm.collectionVariables.get(\"niNumber\"));",
+                  "    pm.expect(body.employee.employee_number).to.match(/^EMP-[0-9A-F]{8}$/);",
+                  "});",
+                  "pm.collectionVariables.set(\"employeeId\", body.employee.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/recruitment/applications/{{applicationId}}/hire",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"date_of_birth\": \"1990-05-17\", \"hire_date\": \"2025-01-06\", \"national_insurance_number\": \"{{niNumber}}\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Job is now filled",
+          "id": "0fe5fc00-1b69-5416-8ae5-0edbb98a19e5",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"filled with one application\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql(\"filled\");",
+                  "    pm.expect(body.application_count).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/recruitment/jobs/{{jobId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Department headcount went up",
+          "id": "cb66a731-fe34-59fb-abf5-b5f4af78d300",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"headcount is 1\", () => pm.expect(pm.response.json().headcount).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/departments/{{departmentId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Payroll officer can see the new employee",
+          "id": "b2f7c08c-560b-555e-957e-4d3cf6f58365",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"same person\", () => pm.expect(pm.response.json().full_name).to.eql(\"Priya Shah\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/employees/{{employeeId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Onboarding to pay",
+      "description": "Background checks, payroll details with a bank check, then a pay run that is approved and paid.",
+      "item": [
+        {
+          "name": "DBS check",
+          "id": "eee51bc1-955f-59c6-939e-93d328dee354",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"clear result\", () => {",
+                  "    pm.expect(body.status).to.eql(\"passed\");",
+                  "    pm.expect(body.summary).to.eql(\"No records found\");",
+                  "    pm.expect(body.reference).to.match(/^DBS-\\d{8}-[0-9A-F]{6}$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/integrations/dbs-checks",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"employee_id\": {{employeeId}}, \"level\": \"enhanced\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Right to work check",
+          "id": "df72d450-3e9b-58a3-8d00-a21b1b26b1c4",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"unlimited right to work\", () => {",
+                  "    pm.expect(body.status).to.eql(\"passed\");",
+                  "    pm.expect(body.request_payload.share_code).to.eql(\"U12345678\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/integrations/right-to-work-checks",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"employee_id\": {{employeeId}}, \"share_code\": \"u123 456 78\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Checks are on the employee record",
+          "id": "0459ec38-4e74-53c2-a2ad-1c8ac6118333",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"DBS clear and right to work unlimited\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.dbs_status).to.eql(\"clear\");",
+                  "    pm.expect(body.right_to_work_status).to.eql(\"unlimited\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/employees/{{employeeId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "HR cannot set payroll details",
+          "id": "74525551-1b92-541e-87f8-9a46c5bb5cf6",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/payroll/employees/{{employeeId}}/details",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"annual_salary\": \"36000\", \"bank_account_name\": \"Priya Shah\", \"bank_sort_code\": \"40-47-85\", \"bank_account_number\": \"12345674\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Payroll officer sets salary and bank details",
+          "id": "20099fd7-16cb-5b40-91b6-b05a9ac7a655",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"bank details verified\", () => {",
+                  "    pm.expect(body.bank_verified).to.be.true;",
+                  "    pm.expect(body.bank_name).to.eql(\"Thames Mutual\");",
+                  "    pm.expect(body.bank_sort_code).to.eql(\"40-47-85\");",
+                  "    pm.expect(body.tax_code).to.eql(\"1257L\");",
+                  "});",
+                  "pm.test(\"account number is masked\", () => {",
+                  "    pm.expect(body.bank_account_number_masked).to.eql(\"****5674\");",
+                  "    pm.expect(pm.response.text()).to.not.include(\"12345674\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/payroll/employees/{{employeeId}}/details",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"annual_salary\": \"36000\",\n  \"tax_code\": \"1257l\",\n  \"pension_rate\": \"5\",\n  \"bank_account_name\": \"Priya Shah\",\n  \"bank_sort_code\": \"404785\",\n  \"bank_account_number\": \"12345674\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Salary breakdown",
+          "id": "0ea35a25-8620-5606-a2f9-8176026b9e49",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const monthly = pm.response.json().monthly;",
+                  "pm.test(\"2025/26 deductions on £36,000 with 5% pension\", () => {",
+                  "    pm.expect(Number(monthly.gross_pay)).to.eql(3000);",
+                  "    pm.expect(Number(monthly.pension_contribution)).to.eql(150);",
+                  "    pm.expect(Number(monthly.income_tax)).to.eql(360.5);",
+                  "    pm.expect(Number(monthly.national_insurance)).to.eql(156.2);",
+                  "    pm.expect(Number(monthly.net_pay)).to.eql(2333.3);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/employees/{{employeeId}}/salary",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run February payroll",
+          "id": "fd67da96-d8bc-563f-8cbc-6c376410502c",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "const employeeId = Number(pm.collectionVariables.get(\"employeeId\"));",
+                  "pm.test(\"new employee is paid, not skipped\", () => {",
+                  "    pm.expect(body.records_created).to.be.at.least(1);",
+                  "    pm.expect(body.skipped.map(s => s.employee_id)).to.not.include(employeeId);",
+                  "    pm.expect(body.pay_date).to.eql(\"2025-02-28\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/payroll/runs",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"period_start\": \"2025-02-01\", \"period_end\": \"2025-02-28\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Find the payslip",
+          "id": "a7669933-f853-5a16-b651-f348b6b022a8",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"one draft record with the right pay\", () => {",
+                  "    pm.expect(body.total).to.eql(1);",
+                  "    pm.expect(body.items[0].status).to.eql(\"draft\");",
+                  "    pm.expect(Number(body.items[0].net_pay)).to.eql(2333.3);",
+                  "});",
+                  "pm.collectionVariables.set(\"recordId\", body.items[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/records?employee_id={{employeeId}}&period_start=2025-02-01",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Running February again pays nobody twice",
+          "id": "be59051c-a1bd-505d-ade5-87c1e3f91089",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"overlapping run skips the employee\", () => {",
+                  "    const skipped = pm.response.json().skipped.find(s => s.employee_id === Number(pm.collectionVariables.get(\"employeeId\")));",
+                  "    pm.expect(skipped.reason).to.eql(\"Already has a payroll record covering this period\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/payroll/runs",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"period_start\": \"2025-02-10\", \"period_end\": \"2025-03-09\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cannot pay before approval",
+          "id": "8ca3f1fd-1b30-59b7-9546-60108fae60d5",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/records/{{recordId}}/pay",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Approve the payslip",
+          "id": "f9e22c7a-77b1-5cea-9bbd-139f5e337023",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"approved\", () => pm.expect(pm.response.json().status).to.eql(\"approved\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/records/{{recordId}}/approve",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "HR cannot send payments",
+          "id": "1739a05a-8241-5aac-bd86-b86634d1a24b",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/records/{{recordId}}/pay",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pay through the bank",
+          "id": "84622de7-7175-5798-8bc6-24c51ad3864e",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"paid with a bank reference\", () => {",
+                  "    pm.expect(body.status).to.eql(\"paid\");",
+                  "    pm.expect(body.payment_reference).to.match(/^FP-[0-9A-F]{12}$/);",
+                  "    pm.expect(body.paid_at).to.not.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/records/{{recordId}}/pay",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cannot pay twice",
+          "id": "60ed23cf-468c-58d2-895d-2635e802e0ce",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"conflict error\", () => pm.expect(pm.response.json().error.code).to.eql(\"conflict\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/records/{{recordId}}/pay",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "February summary",
+          "id": "44d16873-8c32-5b53-98ea-813f317c010e",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"includes the paid record\", () => pm.expect(body.by_status.paid).to.be.at.least(1));",
+                  "pm.test(\"department line has this employee's pay\", () => {",
+                  "    const line = body.by_department.find(d => d.department_name === `Finance ${pm.collectionVariables.get(\"runId\")}`);",
+                  "    pm.expect(line.records).to.eql(1);",
+                  "    pm.expect(Number(line.net_pay)).to.eql(2333.3);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/summary?period_start=2025-02-01&period_end=2025-02-28",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Audit trail of external checks",
+          "id": "6b12fdc2-4716-5b31-a494-f59b20867223",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"bank, right to work and DBS checks recorded\", () => {",
+                  "    pm.expect(body.items.map(c => c.check_type).sort()).to.eql([\"bank_account\", \"dbs\", \"right_to_work\"]);",
+                  "});",
+                  "pm.test(\"bank check stores only a masked account number\", () => {",
+                  "    const bank = body.items.find(c => c.check_type === \"bank_account\");",
+                  "    pm.expect(bank.request_payload.account_number).to.eql(\"****5674\");",
+                  "    pm.expect(pm.response.text()).to.not.include(\"12345674\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/integrations/checks?employee_id={{employeeId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Leaving",
+      "description": "The employee leaves: they drop out of payroll, and a deactivated user loses access straight away.",
+      "item": [
+        {
+          "name": "HR records the leaver",
+          "id": "1f7bf652-7ba9-550e-8d18-01f023955b18",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"terminated on the given date\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql(\"terminated\");",
+                  "    pm.expect(body.termination_date).to.eql(\"2025-03-31\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/employees/{{employeeId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"terminated\", \"termination_date\": \"2025-03-31\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Run April payroll",
+          "id": "e1167564-495c-5c44-9ec2-a80da7d3d3ac",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"leaver is neither paid nor listed as skipped\", () => {",
+                  "    const skipped = pm.response.json().skipped.map(s => s.employee_id);",
+                  "    pm.expect(skipped).to.not.include(Number(pm.collectionVariables.get(\"employeeId\")));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/payroll/runs",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"period_start\": \"2025-04-01\", \"period_end\": \"2025-04-30\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "No April payslip for the leaver",
+          "id": "57e1ed78-1959-57e3-b2fc-893b39e5586e",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"none\", () => pm.expect(pm.response.json().total).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/payroll/records?employee_id={{employeeId}}&period_start=2025-04-01",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{payrollToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Department headcount went down",
+          "id": "4e1bde2f-31d2-5a74-88c6-6e1285d79e2f",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"headcount is 0\", () => pm.expect(pm.response.json().headcount).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/departments/{{departmentId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin deactivates the recruiter",
+          "id": "4cb0240e-a507-5913-a5b7-d40429ed6b28",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"inactive\", () => pm.expect(pm.response.json().is_active).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/users/{{recruiterUserId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"is_active\": false }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Recruiter's existing token stops working",
+          "id": "562b0406-9547-570c-82cc-596f91d1c665",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"asks for a new bearer token\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.eql(\"Bearer\"));",
+                  "pm.test(\"not authenticated\", () => pm.expect(pm.response.json().error.code).to.eql(\"not_authenticated\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/recruitment/jobs",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{recruiterToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Recruiter cannot sign in again",
+          "id": "73f72ffc-cfd2-5373-8ca6-a7a26fcf83ff",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"says the account is deactivated\", () => pm.expect(pm.response.json().error.message).to.include(\"deactivated\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "{{recruiterEmail}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{staffPassword}}",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Platform checks",
+      "description": "Behaviour every client relies on: CORS, authentication challenges, error format and limits.",
+      "item": [
+        {
+          "name": "CORS preflight from the web app",
+          "id": "7ebcfd37-a0fb-5034-8f64-63fdf5afdcd9",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"origin is allowed\", () => pm.expect(pm.response.headers.get(\"Access-Control-Allow-Origin\")).to.eql(\"http://localhost:3000\"));",
+                  "pm.test(\"credentials are allowed\", () => pm.expect(pm.response.headers.get(\"Access-Control-Allow-Credentials\")).to.eql(\"true\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "http://localhost:3000"
+              },
+              {
+                "key": "Access-Control-Request-Method",
+                "value": "GET"
+              },
+              {
+                "key": "Access-Control-Request-Headers",
+                "value": "authorization"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/employees",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "CORS preflight from an unknown site",
+          "id": "5892ab06-00d6-525a-9fcc-33b3f216fcf5",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"origin is not allowed\", () => pm.expect(pm.response.headers.has(\"Access-Control-Allow-Origin\")).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "https://unknown-site.example"
+              },
+              {
+                "key": "Access-Control-Request-Method",
+                "value": "GET"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/employees",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "No token",
+          "id": "06ad485b-280f-5004-b812-0df0b529c7b4",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"asks for a bearer token\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.eql(\"Bearer\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/employees",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Wrong role",
+          "id": "3a6bbe9a-4d65-5925-ab6a-440da50ebfd8",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"names the role needed\", () => pm.expect(pm.response.json().error.details.required_roles).to.eql([\"admin\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unknown record uses the standard error format",
+          "id": "6a3a710c-7b7b-58da-baae-2bc8c5612f1e",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"error has code, message and details\", () => {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error).to.have.all.keys(\"code\", \"message\", \"details\");",
+                  "    pm.expect(error.code).to.eql(\"not_found\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/employees/999999999",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Page size is capped at 100",
+          "id": "5b2ec48c-cebd-5d32-8b72-15b5e78104dc",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/employees?limit=101",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{hrToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unknown email gets the same answer as a wrong password",
+          "id": "feff68ef-3636-5b55-a344-ebf8d9c8209d",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"does not reveal whether the account exists\", () => pm.expect(pm.response.json().error.message).to.eql(\"Incorrect email or password\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "username",
+                  "value": "nobody.{{runId}}@example.com",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{staffPassword}}",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

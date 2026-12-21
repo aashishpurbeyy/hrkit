@@ -48,3 +48,7 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+# System tests
+tests/system/reports/
+tests/system/*.postman_environment.json
+!tests/system/*.postman_environment.example.json
