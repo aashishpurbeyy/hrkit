@@ -1,6 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { UNAUTHORISED_EVENT, loadSession, login as apiLogin, saveSession, type Session } from "./api/client";
+import { UNAUTHORISED_EVENT, api, loadSession, login as apiLogin, saveSession, type Role, type Session } from "./api/client";
+import type { User } from "./api/types";
 
 interface AuthContextValue {
   session: Session | null;
@@ -44,4 +45,21 @@ export function useAuth(): AuthContextValue {
   const value = useContext(AuthContext);
   if (!value) throw new Error("useAuth must be used inside <AuthProvider>");
   return value;
+}
+
+/** The signed-in user's profile (name, email, role) from /auth/me. */
+export function useMe() {
+  const { session } = useAuth();
+  return useQuery({ queryKey: ["me"], queryFn: () => api<User>("/auth/me"), enabled: !!session });
+}
+
+/**
+ * The signed-in user's role, available immediately: it comes from the sign-in response,
+ * so pages can start loading their data without waiting for /auth/me first.
+ * Once /auth/me arrives its answer wins, in case an admin changed the role since.
+ */
+export function useRole(): Role | null {
+  const { session } = useAuth();
+  const me = useMe();
+  return me.data?.role ?? session?.role ?? null;
 }

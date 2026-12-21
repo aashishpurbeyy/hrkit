@@ -1,7 +1,39 @@
 @import "tailwindcss";
 
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* Shades of the workspace's brand colour (Settings › Workspace & branding), which sets --brand-base at runtime.
+     The saved colour always passes 4.5:1 with white, so the darker shades used for text stay readable too. */
+  --color-brand-50: color-mix(in oklab, var(--brand-base) 7%, white);
+  --color-brand-100: color-mix(in oklab, var(--brand-base) 12%, white);
+  --color-brand-200: color-mix(in oklab, var(--brand-base) 35%, white);
+  --color-brand-600: var(--brand-base);
+  --color-brand-700: color-mix(in oklab, var(--brand-base) 85%, black);
+  --color-brand-800: color-mix(in oklab, var(--brand-base) 70%, black);
+  --color-sun: #ffc857;
+
+  --color-ink: #1b1530;
+  --color-ink-soft: #3b3850;
+  --color-ink-muted: #4a4760;
+  --color-ink-faint: #5f5c72;
+  --color-mist: #f7f6fb;
+  --color-line: #e4e1ee;
+  --color-line-soft: #eceaf3;
+}
+
+:root {
+  /* Replaced by the saved brand colour as soon as it loads (see useWorkspaceTheme). */
+  --brand-base: #0f766e;
+}
+
 @layer base {
+  html {
+    @apply motion-safe:scroll-smooth;
+  }
   body {
     @apply bg-slate-50 text-slate-900 antialiased;
   }
 }
+
+

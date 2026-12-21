@@ -20,7 +20,14 @@ export interface Page<T> {
   limit: number;
 }
 
-/** Error raised for any non-2xx response, carrying the API's `{ error: { code, message } }` body. */
+/** What people see for any failure that isn't their own to fix: server errors, network drops, bad responses. */
+export const GENERIC_ERROR = "Something went wrong";
+
+/**
+ * Error raised for any failed request. `message` is always safe to show: the API's own message
+ * for a 4xx (such as "Incorrect email or password"), otherwise GENERIC_ERROR.
+ * Status 0 means the request never got a response.
+ */
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -59,7 +66,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(`${API}${path}`, { ...init, headers });
+  let response: Response;
+  try {
+    response = await fetch(`${API}${path}`, { ...init, headers });
+  } catch (cause) {
+    throw failure(0, "network_error", cause);
+  }
 
   if (response.status === 401 && session) {
     saveSession(null);
@@ -68,14 +80,56 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const error = body?.error;
-    throw new ApiError(
-      response.status,
-      error?.code ?? "http_error",
-      error?.message ?? (typeof body?.detail === "string" ? body.detail : `Request failed (${response.status})`),
-      error?.details ?? body?.detail,
-    );
+    // FastAPI's own validation errors come as a list of { loc, msg } in `detail`.
+    if (response.status === 422 && Array.isArray(body?.detail)) {
+      throw new ApiError(422, "invalid_fields", "Some details need fixing.", fieldErrorsFrom(body.detail));
+    }
+    const message = error?.message ?? (typeof body?.detail === "string" ? body.detail : null);
+    // Only a client error with a message from the API is shown as is; anything else is generic.
+    if (response.status >= 500 || !message) {
+      throw failure(response.status, error?.code ?? "http_error", body);
+    }
+    throw new ApiError(response.status, error?.code ?? "http_error", message, error?.details ?? body?.detail);
   }
-  return (response.status === 204 ? undefined : await response.json()) as T;
+  if (response.status === 204) return undefined as T;
+  try {
+    return (await response.json()) as T;
+  } catch (cause) {
+    throw failure(response.status, "bad_response", cause);
+  }
+}
+
+/** Field name → message, for highlighting form fields. */
+export type FieldErrors = Record<string, string>;
+
+function fieldErrorsFrom(detail: { loc?: unknown[]; msg?: string }[]): FieldErrors {
+  const errors: FieldErrors = {};
+  for (const item of detail) {
+    const field = item.loc?.filter((part) => part !== "body").join(".");
+    if (field && item.msg && !errors[field]) {
+      // Pydantic prefixes custom messages with "Value error, ".
+      const msg = item.msg.replace(/^Value error, /, "");
+      errors[field] = msg.charAt(0).toUpperCase() + msg.slice(1);
+    }
+  }
+  return errors;
+}
+
+/** Per-field messages from a failed save, if the API gave any. */
+export function fieldErrors(error: unknown): FieldErrors {
+  if (!(error instanceof ApiError) || !error.details || typeof error.details !== "object") return {};
+  return error.code === "invalid_fields" ? (error.details as FieldErrors) : {};
+}
+
+/** A generic error for the screen; the real cause goes to the console for debugging. */
+function failure(status: number, code: string, cause: unknown): ApiError {
+  console.error(`API request failed (${status || "no response"})`, cause);
+  return new ApiError(status, code, GENERIC_ERROR);
+}
+
+/** The text to show for any error: an ApiError's safe message, or GENERIC_ERROR for anything else. */
+export function errorMessage(error: unknown): string {
+  return error instanceof ApiError ? error.message : GENERIC_ERROR;
 }
 
 interface TokenResponse {
