@@ -51,10 +51,15 @@ def upsert_payroll_detail(
         raise ConflictError("Cannot set payroll details for a terminated employee")
 
     detail = employee.payroll_detail
-    bank_changed = detail is None or any(getattr(detail, f) != getattr(data, f) for f in _BANK_FIELDS)
+    # Verify new or changed bank details, and retry details left unverified (e.g. after a bank outage).
+    bank_needs_check = (
+        detail is None
+        or not detail.bank_verified
+        or any(getattr(detail, f) != getattr(data, f) for f in _BANK_FIELDS)
+    )
 
     result = None
-    if bank_changed:
+    if bank_needs_check:
         _check, result = verify_bank_account(
             db, bank, data.bank_sort_code, data.bank_account_number, data.bank_account_name,
             employee_id=employee.id, requested_by_id=requested_by_id,
@@ -71,7 +76,7 @@ def upsert_payroll_detail(
     for field, value in data.model_dump().items():
         setattr(detail, field, value)
 
-    if bank_changed:
+    if bank_needs_check:
         # If the bank was unavailable the details are kept but marked unverified, and can't be paid.
         detail.bank_verified = result is not None
         detail.bank_name = result.bank_name if result else None
@@ -107,8 +112,14 @@ def run_payroll(db: Session, data: PayrollRunCreate) -> PayrollRunResult:
         .where(Employee.status.in_(PAYABLE_STATUSES))
         .order_by(Employee.id)
     ).all()
+    # Anyone with a record for any part of this period, so overlapping runs can't pay the same days twice.
     already_paid = set(
-        db.scalars(select(PayrollRecord.employee_id).where(PayrollRecord.period_start == data.period_start))
+        db.scalars(
+            select(PayrollRecord.employee_id).where(
+                PayrollRecord.period_start <= data.period_end,
+                PayrollRecord.period_end >= data.period_start,
+            )
+        )
     )
 
     created: list[PayrollRecord] = []
@@ -116,7 +127,7 @@ def run_payroll(db: Session, data: PayrollRunCreate) -> PayrollRunResult:
     for employee in employees:
         reason = None
         if employee.id in already_paid:
-            reason = "Already has a payroll record for this period"
+            reason = "Already has a payroll record covering this period"
         elif employee.payroll_detail is None:
             reason = "No payroll details recorded"
         elif employee.hire_date > data.period_end:

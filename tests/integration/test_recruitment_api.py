@@ -7,7 +7,7 @@ import pytest
 
 from api.app.core.security import Role
 from api.app.modules.employees.models import Employee
-from api.app.modules.recruitment.models import ApplicationStatus, JobApplication, JobStatus
+from api.app.modules.recruitment.models import ApplicationStatus, Interview, JobApplication, JobStatus
 from tests.integration.helpers import API, error_code
 
 R = f"{API}/recruitment"
@@ -471,21 +471,57 @@ class TestInterviews:
 
         assert response.status_code == 201
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Setting a cancelled interview back to 'scheduled' skips the double-booking check",
-    )
     def test_reopening_a_cancelled_interview_checks_for_clashes(self, client, recruiter, interviewer, make_job, make_application):
         job = make_job()
         first = make_application(job, status=ApplicationStatus.SCREENING)
         second = make_application(job, status=ApplicationStatus.SCREENING)
         cancelled = schedule(client, recruiter, first.id, scheduled_at=at(3, 10), interviewer_id=interviewer.id).json()
-        client.patch(f"{R}/interviews/{cancelled['id']}", json={"status": "cancelled"}, headers=recruiter)
-        schedule(client, recruiter, second.id, scheduled_at=at(3, 10), interviewer_id=interviewer.id)
+        url = f"{R}/interviews/{cancelled['id']}"
+        client.patch(url, json={"status": "cancelled"}, headers=recruiter)
+        taken = schedule(client, recruiter, second.id, scheduled_at=at(3, 10), interviewer_id=interviewer.id).json()
 
-        response = client.patch(f"{R}/interviews/{cancelled['id']}", json={"status": "scheduled"}, headers=recruiter)
+        response = client.patch(url, json={"status": "scheduled"}, headers=recruiter)
 
         assert response.status_code == 409
+        assert response.json()["error"]["details"] == {"conflicting_interview_id": taken["id"]}
+        assert client.get(url, headers=recruiter).json()["status"] == "cancelled"
+
+    def test_reopening_into_a_free_slot(self, client, recruiter, interviewer, make_job, make_application):
+        application = make_application(make_job(), status=ApplicationStatus.SCREENING)
+        interview = schedule(client, recruiter, application.id, scheduled_at=at(3), interviewer_id=interviewer.id).json()
+        url = f"{R}/interviews/{interview['id']}"
+        client.patch(url, json={"status": "cancelled"}, headers=recruiter)
+
+        response = client.patch(url, json={"status": "scheduled"}, headers=recruiter)
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "scheduled"
+
+    def test_reopening_an_interview_whose_time_has_passed(self, client, recruiter, db, make_job, make_application):
+        application = make_application(make_job(), status=ApplicationStatus.SCREENING)
+        interview = schedule(client, recruiter, application.id).json()
+        url = f"{R}/interviews/{interview['id']}"
+        client.patch(url, json={"status": "no_show"}, headers=recruiter)
+        past = db.get(Interview, interview["id"])
+        past.scheduled_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+        db.commit()
+
+        response = client.patch(url, json={"status": "scheduled"}, headers=recruiter)
+
+        assert response.status_code == 422
+        assert "future" in response.json()["error"]["message"]
+
+    def test_updating_a_scheduled_interview_without_moving_it_skips_the_clash_check(
+        self, client, recruiter, interviewer, make_job, make_application
+    ):
+        application = make_application(make_job(), status=ApplicationStatus.SCREENING)
+        interview = schedule(client, recruiter, application.id, interviewer_id=interviewer.id).json()
+
+        response = client.patch(
+            f"{R}/interviews/{interview['id']}", json={"status": "scheduled", "location": "Room 2"}, headers=recruiter
+        )
+
+        assert response.status_code == 200  # doesn't clash with itself
 
     @pytest.mark.parametrize("interviewer_state", ["missing", "inactive"])
     def test_interviewer_must_be_an_active_user(self, client, recruiter, make_user, make_job, make_application, interviewer_state):

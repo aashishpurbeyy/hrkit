@@ -377,6 +377,8 @@ def update_interview(db: Session, interview_id: int, data: InterviewUpdate) -> I
     interview = get_interview(db, interview_id)
     fields = data.model_fields_set
     rescheduling = bool(fields & {"scheduled_at", "duration_minutes", "interviewer_id"})
+    # Setting a cancelled (or otherwise finished) interview back to scheduled books its slot again.
+    reopening = data.status == InterviewStatus.SCHEDULED and interview.status != InterviewStatus.SCHEDULED
 
     if rescheduling and interview.status != InterviewStatus.SCHEDULED:
         raise ConflictError("Only scheduled interviews can be rescheduled")
@@ -386,8 +388,8 @@ def update_interview(db: Session, interview_id: int, data: InterviewUpdate) -> I
     apply_updates(interview, data)
     interview.ends_at = interview.scheduled_at + timedelta(minutes=interview.duration_minutes)
 
-    if rescheduling:
-        if "scheduled_at" in fields and interview.scheduled_at <= _naive_utc_now():
+    if rescheduling or reopening:
+        if ("scheduled_at" in fields or reopening) and interview.scheduled_at <= _naive_utc_now():
             raise ValidationError("Interviews must be scheduled in the future")
         _check_slot_free(db, interview.interviewer_id, interview.scheduled_at, interview.ends_at, exclude_id=interview.id)
     if interview.score is not None and interview.status != InterviewStatus.COMPLETED:

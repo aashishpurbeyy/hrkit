@@ -174,11 +174,6 @@ class TestPayrollDetails:
         assert response.json()["bank_name"] is None
         assert bank_checks(client, officer, employee.id)[0]["status"] == "error"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Bank details saved unverified during an outage are only re-checked if they change, "
-        "so resubmitting the same details leaves them unverified and the employee can't be paid",
-    )
     def test_resubmitting_unverified_details_retries_the_bank_check(self, client, officer, make_employee):
         employee = make_employee()
         bank = SwitchableBank()
@@ -187,9 +182,29 @@ class TestPayrollDetails:
 
         bank.down = True
         assert client.put(url, json=details(), headers=officer).json()["bank_verified"] is False
+        assert client.put(url, json=details(), headers=officer).json()["bank_verified"] is False  # still down
+        bank.down = False
+        retried = client.put(url, json=details(), headers=officer).json()
+
+        assert retried["bank_verified"] is True
+        assert retried["bank_name"] == "Thames Mutual"
+        assert [c["status"] for c in bank_checks(client, officer, employee.id)] == ["passed", "error", "error"]
+
+    def test_unverified_employee_can_be_paid_once_the_bank_is_back(self, client, officer, make_employee):
+        employee = make_employee()
+        bank = SwitchableBank()
+        app.dependency_overrides[get_bank_provider] = lambda: bank
+        url = f"{API}/payroll/employees/{employee.id}/details"
+        bank.down = True
+        client.put(url, json=details(), headers=officer)
+        run(client, officer)
+        record_id = records(client, officer)["items"][0]["id"]
+        client.post(f"{API}/payroll/records/{record_id}/approve", headers=officer)
         bank.down = False
 
-        assert client.put(url, json=details(), headers=officer).json()["bank_verified"] is True
+        assert client.post(f"{API}/payroll/records/{record_id}/pay", headers=officer).status_code == 409
+        client.put(url, json=details(), headers=officer)
+        assert client.post(f"{API}/payroll/records/{record_id}/pay", headers=officer).json()["status"] == "paid"
 
     def test_terminated_employee(self, client, officer, make_employee):
         employee = make_employee(status=EmployeeStatus.TERMINATED)
@@ -291,20 +306,41 @@ class TestPayrollRun:
         second = run(client, officer).json()
 
         assert second["records_created"] == 0
-        assert second["skipped"][0]["reason"] == "Already has a payroll record for this period"
+        assert second["skipped"][0]["reason"] == "Already has a payroll record covering this period"
         assert records(client, officer)["total"] == 1
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Duplicate runs are detected only by an identical period_start, so overlapping periods pay twice",
+    @pytest.mark.parametrize(
+        "overlapping",
+        [
+            {"period_start": "2025-01-15", "period_end": "2025-02-14"},  # starts inside
+            {"period_start": "2024-12-20", "period_end": "2025-01-05"},  # ends inside
+            {"period_start": "2025-01-10", "period_end": "2025-01-20"},  # entirely inside
+            {"period_start": "2025-01-31", "period_end": "2025-02-27"},  # shares the last day
+        ],
     )
-    def test_overlapping_period_does_not_pay_twice(self, client, officer, make_employee, make_payroll_detail):
+    def test_overlapping_period_does_not_pay_twice(self, client, officer, make_employee, make_payroll_detail, overlapping):
         make_payroll_detail(make_employee())
-        run(client, officer, {"period_start": "2025-01-01", "period_end": "2025-01-31"})
+        run(client, officer, JANUARY)
+
+        body = run(client, officer, overlapping).json()
+
+        assert body["records_created"] == 0
+        assert body["skipped"][0]["reason"] == "Already has a payroll record covering this period"
+
+    def test_next_period_is_paid_and_overlap_only_blocks_the_overlapping_employee(
+        self, client, officer, make_employee, make_payroll_detail
+    ):
+        paid_in_january = make_employee()
+        make_payroll_detail(paid_in_january)
+        run(client, officer, JANUARY)
+        new_starter = make_employee()
+        make_payroll_detail(new_starter)
 
         overlapping = run(client, officer, {"period_start": "2025-01-15", "period_end": "2025-02-14"}).json()
+        assert overlapping["records_created"] == 1
+        assert [s["employee_id"] for s in overlapping["skipped"]] == [paid_in_january.id]
 
-        assert overlapping["records_created"] == 0
+        assert run(client, officer, {"period_start": "2025-02-15", "period_end": "2025-03-14"}).json()["records_created"] == 2
 
     def test_custom_pay_date(self, client, officer, make_employee, make_payroll_detail):
         make_payroll_detail(make_employee())
