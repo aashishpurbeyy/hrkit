@@ -29,3 +29,20 @@ the admin password, and run every folder in order:
 ```bash
 postman collection run tests/system/hrkit.postman_collection.json -e tests/system/hrkit.postman_environment.json --no-report-events
 ```
+
+## Web app (React)
+
+The front end lives in `web/` (Vite + React + TypeScript, styled with Tailwind CSS). It calls the API at `/api/v1/...` on its own origin:
+in development Vite forwards those calls to FastAPI, and on Vercel `web/vercel.json` rewrites them to the deployed API.
+
+```bash
+uv run fastapi dev            # terminal 1: API on http://127.0.0.1:8000
+cd web && npm install         # first time only
+npm run dev                   # terminal 2: app on http://localhost:5173
+```
+
+Set `API_PROXY_TARGET` to point the dev server at an API on a different address.
+`npm run gen:api` (with the API running) generates TypeScript types from the OpenAPI schema into `web/src/api/schema.d.ts`.
+
+Deploying: create a second Vercel project from this repo with **Root Directory** set to `web` (framework: Vite),
+and set the API's production URL in `web/vercel.json`.
