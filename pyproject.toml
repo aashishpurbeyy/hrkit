@@ -19,6 +19,9 @@ dependencies = [
 [tool.uv]
 package = false
 
+[tool.fastapi]
+entrypoint = "api.app.main:app"
+
 [tool.vercel]
 entrypoint = "api.app.main:app"
 
