@@ -42,7 +42,7 @@ def luhn_check_digit(digits: str) -> str:
 
 def luhn_valid(number: str) -> bool:
     """Stands in for the UK modulus check that banks run on account numbers."""
-    return number.isdigit() and luhn_check_digit(number[:-1]) == number[-1]
+    return number.isascii() and number.isdigit() and luhn_check_digit(number[:-1]) == number[-1]
 
 
 def make_account_number(first_seven_digits: str) -> str:

@@ -13,13 +13,13 @@ def _normalise_sort_code(value: object) -> object:
     if not isinstance(value, str):
         return value
     digits = re.sub(r"[\s-]", "", value)
-    if not re.fullmatch(r"\d{6}", digits):
+    if not re.fullmatch(r"[0-9]{6}", digits):
         raise ValueError("sort code must be 6 digits, e.g. 20-14-71")
     return f"{digits[0:2]}-{digits[2:4]}-{digits[4:6]}"
 
 
 SortCode = Annotated[str, BeforeValidator(_normalise_sort_code)]
-AccountNumber = Annotated[str, Field(pattern=r"^\d{8}$", description="8-digit account number")]
+AccountNumber = Annotated[str, Field(pattern=r"^[0-9]{8}$", description="8-digit account number")]
 ShareCode = Annotated[
     str,
     BeforeValidator(lambda v: v.replace(" ", "").upper() if isinstance(v, str) else v),

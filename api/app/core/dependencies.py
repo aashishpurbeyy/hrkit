@@ -14,6 +14,7 @@ from api.app.core.database import get_db
 from api.app.core.exceptions import AuthenticationError, PermissionDeniedError
 from api.app.core.schemas import Pagination
 from api.app.core.security import Role, decode_access_token
+from api.app.modules.auth.models import User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.api_prefix}/auth/login")
 
@@ -21,18 +22,24 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 
 class CurrentUser(BaseModel):
-    """The authenticated staff member, taken from the access token."""
+    """The authenticated staff member: identified by the access token, checked against the database."""
 
     id: int
     role: Role
 
 
-def get_current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> CurrentUser:
+def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: DbSession) -> CurrentUser:
     try:
-        payload = decode_access_token(token)
-        return CurrentUser(id=int(payload["sub"]), role=Role(payload["role"]))
+        user_id = int(decode_access_token(token)["sub"])
     except (jwt.PyJWTError, KeyError, ValueError) as exc:
         raise AuthenticationError("Invalid or expired access token") from exc
+
+    # Look the user up on every request, so deactivating an account or changing its role
+    # takes effect immediately rather than when the token expires.
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        raise AuthenticationError("This account no longer has access")
+    return CurrentUser(id=user.id, role=user.role)
 
 
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
