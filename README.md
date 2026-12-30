@@ -14,7 +14,7 @@ company branding, in one place.
 
 ## Features
 
-- **People**: staff directory for everyone, full records for admins (personal, job, payroll, right-to-work and DBS details), and your own profile from the avatar in the header.
+- **People**: The staff directory for everyone, full records for admins (personal, job, payroll, right-to-work and DBS details), and your own profile from the avatar in the header.
 - **Departments**: department cards with headcount, people in each department, and assigning or moving people.
 - **Payroll**: monthly pay runs with UK income tax, National Insurance and pension; approve and pay payslips through a (simulated) bank; summaries by department and CSV export.
 - **Recruitment**: job openings, a candidate pipeline (applied → screening → interview → offer → hired), interview scheduling and hiring a candidate straight into an employee record.
